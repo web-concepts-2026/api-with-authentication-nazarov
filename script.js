@@ -1,222 +1,275 @@
-// Base URL: https://http-api-1.zavhorodnii.org
-// Docs:     https://http-api-1.zavhorodnii.org/doc
-"use strict"
+"use strict";
 
-const API_URL = "https://http-api-1.zavhorodnii.org/api/products"
-const PAGE_SIZE = 10
-const productsContainer = document.querySelector("#products")
-const statusElement = document.querySelector("#status")
-const pagination = document.querySelector("#pagination")
-const previousButton = pagination.querySelector("button:first-child")
-const nextButton = pagination.querySelector("button:last-child")
-const pageInfo = pagination.querySelector(".page-info")
+const PAGE_SIZE = 10;
+let currentPage = 1;
 
-let products = []
-let currentPage = 1
+const productsContainer = document.getElementById("products");
+const statusElement = document.getElementById("status");
+const pagination = document.getElementById("pagination");
+const loginSection = document.getElementById("login-section");
+const catalogSection = document.getElementById("catalog-section");
+const loginForm = document.getElementById("login-form");
+const loginError = document.getElementById("login-error");
+const usernameElement = document.getElementById("username");
+const userControls = document.getElementById("user-controls");
+const logoutButton = document.getElementById("logout");
+let token = localStorage.getItem("token");
 
 function getValue(product, ...keys) {
   for (const key of keys) {
     if (product[key] !== undefined && product[key] !== null) {
-      return product[key]
+      return product[key];
     }
   }
-  return undefined
+  return null;
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, character => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    };
+    return entities[character];
+  });
 }
 
 function formatPrice(value) {
-  if (value === undefined || value === null || value === "") {
-    return "Price unavailable"
+  if (value === null || value === undefined) {
+    return "Price unavailable";
   }
-  const number = Number(value)
-  return Number.isFinite(number)
-    ? number.toLocaleString("en-US", {
-        style: "currency",
-        currency: "USD"
-      })
-    : String(value)
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD"
+  }).format(Number(value));
 }
 
 function createProduct(product) {
-  const name = getValue(product, "name", "title", "productName") ?? "Unnamed product"
-  const description = getValue(product, "description", "desc") ?? ""
-  const sku = getValue(product, "sku", "SKU", "code") ?? "—"
-  const price = Number(getValue(product, "price", "currentPrice", "current_price") ?? 0)
-  const oldPrice = getValue(product, "oldPrice", "old_price", "originalPrice", "original_price")
-  const rating = getValue(product, "rating", "averageRating", "average_rating")
-  const ratingCount = getValue(product, "ratingCount", "rating_count", "reviewsCount", "reviews_count")
-  const weight = getValue(product, "weight", "weightKg", "weight_kg")
-  const stock = Number(getValue(product, "stock", "stockQuantity", "stock_quantity", "quantity") ?? 0)
-  const featured = Boolean(getValue(product, "featured","isFeatured", "is_featured"))
-  const discount = Number(getValue(product, "discount", "discountPercent", "discount_percent") ?? 0)
-  const onSale = (oldPrice !== undefined && Number(oldPrice) > price) || discount > 0
-  const lowStock = stock > 0 && stock <= 5
-  const card = document.createElement("li")
-  card.className = "product"
-
-  if (featured) card.classList.add("featured")
-  if (lowStock) card.classList.add("low-stock")
-
-  const thumb = document.createElement("div")
-  thumb.className = "product-thumb"
-  const imageUrl = getValue(product, "image", "imageUrl", "image_url", "thumbnail")
-
-  if (imageUrl) {
-    const img = document.createElement("img")
-    img.src = imageUrl
-    img.alt = name
-    img.loading = "lazy"
-    img.onerror = () => img.remove()
-    thumb.appendChild(img)
-  }
-
-  const info = document.createElement("div")
-  info.className = "product-info"
-  const top = document.createElement("div")
-  top.className = "product-top"
-  const title = document.createElement("h2")
-  title.className = "product-title"
-  title.textContent = name
-  top.appendChild(title)
+  const name = getValue(product, "name", "title", "productName") || "Unnamed product";
+  const description = getValue(product, "description", "desc") || "";
+  const sku = getValue(product, "sku", "SKU", "code") || "N/A";
+  const price = getValue(product, "price", "currentPrice", "current_price");
+  const oldPrice = getValue(product, "oldPrice", "old_price", "originalPrice", "original_price");
+  const rating = getValue(product, "rating", "averageRating", "average_rating");
+  const ratingCount = getValue(product, "ratingCount", "rating_count", "reviewsCount", "reviews_count");
+  const weight = getValue(product, "weight", "weightKg", "weight_kg");
+  const stock = getValue(product, "stock", "stockQuantity", "stock_quantity", "quantity");
+  const featured = getValue(product, "featured", "isFeatured", "is_featured");
+  const discount = getValue(product, "discount", "discountPercent", "discount_percent");
+  const image = getValue(product, "image", "imageUrl", "image_url", "thumbnail");
+  const productElement = document.createElement("article");
+  productElement.className = "product";
 
   if (featured) {
-    const label = document.createElement("span")
-    label.className = "label label-featured"
-    label.textContent = "Featured"
-    top.appendChild(label)
+    productElement.classList.add("featured");
+  }
+  if (stock !== null && Number(stock) < 5) {
+    productElement.classList.add("low-stock");
   }
 
-  if (onSale) {
-    const label = document.createElement("span")
-    label.className = "label label-sale"
-    label.textContent = discount > 0 ? `-${discount}%` : "Sale"
-    top.appendChild(label)
-  }
+  productElement.innerHTML = `
+        <div class="product-thumb">
+            ${image ? `<img src="${escapeHTML(image)}" alt="${escapeHTML(name)}">` : `<span>No image</span>`}
+        </div>
 
-  const desc = document.createElement("p")
-  desc.className = "product-desc"
-  desc.textContent = description
-  const specs = document.createElement("dl")
-  specs.className = "product-specs"
+        <div class="product-info">
+            <div class="product-top">
+                <h3 class="product-title">${escapeHTML(name)}</h3>
+                ${featured ? '<span class="label label-featured">Featured</span>' : ""}
+                ${discount ? `<span class="label label-sale">-${escapeHTML(discount)}%</span>` : ""}
+            </div>
+            
+            <p class="product-desc">${escapeHTML(description)}</p>
+            
+            <div class="product-specs">
+                <span>SKU: ${escapeHTML(sku)}</span>
+                ${weight !== null ? `<span>Weight: ${escapeHTML(weight)} kg</span>` : ""}
+                ${rating !== null ? `<span>Rating: ${escapeHTML(rating)} / 5</span>` : ""}
+                ${ratingCount !== null ? `<span>Reviews: ${escapeHTML(ratingCount)}</span>` : ""}
+            </div>
+        </div>
 
-  function addSpec(labelText, value) {
-    if (value === undefined || value === null || value === "") return
-    const item = document.createElement("div")
-    const dt = document.createElement("dt")
-    const dd = document.createElement("dd")
-    dt.textContent = labelText
-    dd.textContent = value
-    item.append(dt, dd)
-    specs.appendChild(item)
-  }
+        <div class="product-side">
+            <div class="price">
+                ${formatPrice(price)}
+            </div>
 
-  addSpec("SKU", sku)
-  if (rating !== undefined) {
-    addSpec(
-      "Rating",
-      `${rating} / 5${ratingCount !== undefined ? ` (${ratingCount})` : ""}`
-    )
-  }
-  if (weight !== undefined) {
-    addSpec(
-      "Weight",
-      `${weight}${typeof weight === "number" ? " kg" : ""}`
-    )
-  }
-  info.append(top, desc, specs);
+            ${oldPrice !== null ? `<div class="old-price">${formatPrice(oldPrice)}</div>` : ""}
 
-  const side = document.createElement("div")
-  side.className = "product-side"
-  const priceElement = document.createElement("p")
-  priceElement.className = "price"
-  const currentPrice = document.createElement("span")
-  currentPrice.textContent = formatPrice(price)
+            <div class="stock ${Number(stock) < 5 ? "low" : "in-stock"}">
+                ${stock !== null ? `Stock: ${escapeHTML(stock)}` : "Stock unavailable"}
+            </div>
+        </div>`;
 
-  if (onSale) currentPrice.classList.add("sale")
-  priceElement.appendChild(currentPrice)
-  if (oldPrice !== undefined && Number(oldPrice) > price) {
-    const oldPriceElement = document.createElement("span")
-    oldPriceElement.className = "old-price"
-    oldPriceElement.textContent = formatPrice(oldPrice)
-    priceElement.appendChild(oldPriceElement)
-  }
-
-  const stockElement = document.createElement("p")
-  stockElement.className = "stock"
-  if (stock <= 0) {
-    stockElement.textContent = "Out of stock"
-  } else if (lowStock) {
-    stockElement.classList.add("low")
-    stockElement.textContent = `Low stock · ${stock} pcs`
-  } else {
-    stockElement.classList.add("in-stock")
-    stockElement.textContent = `In stock · ${stock} pcs`
-  }
-
-  const button = document.createElement("button")
-  button.type = "button"
-  button.className = "btn btn-primary"
-  button.textContent = "Add to wishlist"
-  button.addEventListener("click", () => {
-    button.textContent =
-      button.textContent === "Add to wishlist"
-        ? "Added to wishlist"
-        : "Add to wishlist"
-  })
-
-  side.append(priceElement, stockElement, button)
-  card.append(thumb, info, side)
-  return card
+  return productElement;
 }
 
-function renderProducts() {
-  const totalPages = Math.max(1, Math.ceil(products.length / PAGE_SIZE))
-  const start = (currentPage - 1) * PAGE_SIZE
-  const visibleProducts = products.slice(start, start + PAGE_SIZE)
-
-  productsContainer.replaceChildren(
-    ...visibleProducts.map(createProduct)
-  )
-
-  statusElement.textContent =
-    `Showing ${visibleProducts.length} of ${products.length} products`
-  statusElement.classList.remove("error")
-  pageInfo.textContent = `${currentPage} / ${totalPages}`
-  previousButton.disabled = currentPage === 1
-  nextButton.disabled = currentPage === totalPages
+function renderProducts(products) {
+  productsContainer.innerHTML = "";
+  products.forEach(product => {
+    productsContainer.appendChild(createProduct(product));
+  });
 }
+
+function showLogin() {
+  loginSection.hidden = false;
+  catalogSection.hidden = true;
+  userControls.hidden = true;
+}
+
+function showCatalog(login) {
+  loginSection.hidden = true;
+  catalogSection.hidden = false;
+  userControls.hidden = false;
+  usernameElement.textContent = login;
+}
+
+function decodeToken(token) {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) {
+      return null;
+    }
+    const base64 = payload
+        .replace(/-/g, "+")
+        .replace(/_/g, "/");
+    return JSON.parse(atob(base64));
+  }
+  catch {
+    return null;
+  }
+}
+
+function getTokenLogin() {
+  if (!token) {
+    return null;
+  }
+  const payload = decodeToken(token);
+  if (!payload || !payload.login || !payload.exp) {
+    return null;
+  }
+  if (payload.exp <= Math.floor(Date.now() / 1000)) {
+    return null;
+  }
+  return payload.login;
+}
+
+loginForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  loginError.textContent = "";
+  const login = document.getElementById("login").value;
+  const password = document.getElementById("password").value;
+  try {
+    const response = await fetch("/auth", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ login, password })
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+      loginError.textContent = result.error || "Invalid login or password";
+      return;
+    }
+    token = result.token;
+    localStorage.setItem("token", token);
+    const username = getTokenLogin();
+    if (!username) {
+      logout();
+      loginError.textContent = "Invalid token received from server";
+      return;
+    }
+
+    currentPage = 1;
+    showCatalog(username);
+    await loadProducts();
+  }
+  catch (error) {
+    loginError.textContent = "Could not connect to the server";
+    console.error(error);
+  }
+});
+
+function logout() {
+  token = null;
+  localStorage.removeItem("token");
+  productsContainer.innerHTML = "";
+  statusElement.textContent = "";
+  showLogin();
+}
+
+logoutButton.addEventListener("click", logout);
 
 async function loadProducts() {
-  statusElement.textContent = "Loading products..."
+  if (!token) {
+    showLogin();
+    return;
+  }
+  statusElement.textContent = "Loading products...";
   try {
-    const response = await fetch(`${API_URL}?page=${currentPage}&limit=${PAGE_SIZE}`)
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
+    const response = await fetch(
+        `/api/products?page=${currentPage}&limit=${PAGE_SIZE}`,
+        {
+          headers: {
+            "Authorization": `Bearer ${token}`
+          }
+        }
+    );
+    if (response.status === 401) {
+      logout();
+      loginError.textContent = "Your session has expired. Please log in again.";
+      return;
     }
-    const result = await response.json()
-    products = result.data
-    const paginationData = result.pagination
-    productsContainer.replaceChildren(...products.map(createProduct))
-    statusElement.textContent = `Showing ${products.length} of ${paginationData.total} products`
-    pageInfo.textContent =`${paginationData.page} / ${paginationData.totalPages}`
-    previousButton.disabled = !paginationData.hasPrev
-    nextButton.disabled = !paginationData.hasNext
-    } 
-    catch (error) {
-    console.error("Failed to load products:", error)
-    statusElement.textContent = "Failed to load products."
-    statusElement.classList.add("error")
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "Could not load products");
+    }
+    renderProducts(result.data);
+    const page = result.pagination;
+    statusElement.textContent =
+        `Showing ${result.data.length} products`;
+    updatePagination(page);
+  }
+  catch (error) {
+    statusElement.textContent = "Error loading products";
+    console.error(error);
   }
 }
 
-previousButton.addEventListener("click", () => {
-  if (currentPage > 1) {
-    currentPage--
-    loadProducts()
+function updatePagination(page) {
+  let pageInfo = pagination.querySelector(".page-info");
+  if (!pageInfo) {
+    pageInfo = document.createElement("span");
+    pageInfo.className = "page-info";
+    pagination.insertBefore(pageInfo, pagination.firstChild);
   }
-})
-nextButton.addEventListener("click", () => {
-  currentPage++
-  loadProducts()
-})
+  pageInfo.textContent = `Page ${page.page} of ${page.totalPages}`;
+  document.getElementById("prev-btn").disabled = !page.hasPrev;
+  document.getElementById("next-btn").disabled = !page.hasNext;
+}
 
-loadProducts()
+document.getElementById("prev-btn").addEventListener("click", () => {
+  if (currentPage > 1) {
+    currentPage--;
+    loadProducts();
+  }
+});
+
+document.getElementById("next-btn").addEventListener("click", () => {
+  currentPage++;
+  loadProducts();
+});
+
+const savedLogin = getTokenLogin();
+if (savedLogin) {
+  showCatalog(savedLogin);
+  loadProducts();
+}
+else {
+  logout();
+}
